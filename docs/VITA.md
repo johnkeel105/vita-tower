@@ -1,6 +1,6 @@
 # Vita Tower on PS Vita (native GXM)
 
-*(Formerly "Concilia Tower"; renamed in v0.10. Title ID CTWR00001 and save folder `ux0:data/concilia-tower/` are unchanged.)*
+*(Formerly "Concilia Tower"; renamed in v0.10. Title ID CTWR00001 was unchanged; the data folder was `ux0:data/concilia-tower/` until v0.17 and is `ux0:data/vita-tower/` from v0.18.)*
 
 This tree can be built as a PS Vita `.vpk` using VitaSDK and **sdl2_vitagl**
 (SDL2 Vita backend); the game selects the native GXM renderer, not vitaGL.
@@ -29,7 +29,7 @@ Or: `make vita` (same steps).
 1. Install the VPK with VitaShell (Title ID `CTWR00001`).
 2. Copy a legally obtained `SIMTOWER.EXE` to:
 
-   `ux0:data/concilia-tower/SIMTOWER.EXE`
+   `ux0:data/vita-tower/SIMTOWER.EXE`
 
    Original CD/floppy media often ship `SIMTOWER.EX_` instead of a plain
    EXE. Drop that file in the same folder and launch — the port will expand
@@ -37,9 +37,10 @@ Or: `make vita` (same steps).
 3. If the EXE is missing, the app shows an on-screen path reminder and waits
    for START/Circle rather than silently exiting.
 
-The default save is `ux0:data/concilia-tower/vitatower.sav`. Existing
+The default save is `ux0:data/vita-tower/vitatower.sav`. Existing
 `concilliatower.sav` files still load, and remain the current slot when no
-`vitatower.sav` exists yet. The folder path is unchanged so old saves and
+`vitatower.sav` exists yet. Since v0.18 the folder is `ux0:data/vita-tower/`; the old
+`ux0:data/concilia-tower/` is migrated automatically on first start, so old saves and
 `prefs.cfg` keep working.
 Game > Save As offers numbered `tower-01.sav` ... `tower-16.sav` slots and
 existing `.sav` files; Game > Load lists that same userdata folder. Save uses
@@ -47,7 +48,7 @@ the selected slot for the session. Autosave/exports also stay in userdata.
 Game > New Tower asks to save first when a tower is in progress; Yes opens
 Save As and starts the new tower only after a successful save.
 `--save`, `CT_SAVE`, cwd and `app0:` cannot redirect Vita saves.
-Save/load paths and results are flushed to `ux0:data/concilia-tower/boot.log`.
+Save/load paths and results are flushed to `ux0:data/vita-tower/boot.log`.
 
 Native `.sav` files are architecture-specific (the Vita build is 32-bit, so
 they are not interchangeable with desktop 64-bit saves). Use original
@@ -90,12 +91,12 @@ OpenBook, or Vivarium.
 This build recognizes KWAJ-compressed media **even when renamed SIMTOWER.EXE**.
 It displays decompression progress using a direct framebuffer (no shaders/TTF),
 writes a temporary expanded file, validates its MZ/NE headers, and only then
-installs `ux0:data/concilia-tower/SIMTOWER.EXE`. An existing compressed destination
+installs `ux0:data/vita-tower/SIMTOWER.EXE`. An existing compressed destination
 is preserved as `SIMTOWER.EXE.kwaj.bak` (or a numbered backup if that exists).
 Allow at least 10 MB of free space. Do not power off during expansion.
 Uncompressed valid EXEs are left untouched.
 
-Startup diagnostics: `ux0:data/concilia-tower/boot.log` (every record flushed,
+Startup diagnostics: `ux0:data/vita-tower/boot.log` (every record flushed,
 closed and synced). The previous launch is retained in `boot.previous.log`.
 The log includes file probes/sizes, MZ/NE validation, resource types, clocks,
 font loading, SDL/window/context setup, vitaGL's boolean init result, SDL shader
@@ -313,7 +314,7 @@ Menu TITLE and launch-gate title are **Concilia Tower**. Backdrop is artwork
 only (no title/subtitle overlay), while the centered launch-gate text remains.
 All three PNGs stay 8-bit indexed. Release: `ConciliaTower-v0.6.vpk`.
 Cross-build/package/host tests pass; real-Vita gameplay validation is still
-needed. If it stops later, send `ux0:data/concilia-tower/boot.log` again.
+needed. If it stops later, send `ux0:data/vita-tower/boot.log` again.
 
 
 ## v0.7: usable Vita pointer/touch and a 60 Hz render target (APP_VER 00.07)
@@ -461,11 +462,11 @@ Build/package validated; Tyler will confirm v0.9 on hardware. No release/push.
 
 * **Rename:** LiveArea/SFO title, launch-gate art, icon and in-game strings now
   say **Vita Tower**. Title ID stays `CTWR00001`; saves stay in
-  `ux0:data/concilia-tower/`, so existing towers keep working.
+  `ux0:data/vita-tower/`, so existing towers keep working.
 * **Tool Sizing menu** (top menu bar, before Help): *Original size*, *25% larger*
   (default), *50% larger*. Rescales the Tools window, buttons and tap areas at
   runtime; the current choice is checkmarked. It is saved as `tool_size=NNN` in
-  `ux0:data/concilia-tower/prefs.cfg` and logged to `boot.log`. If 50% would
+  `ux0:data/vita-tower/prefs.cfg` and logged to `boot.log`. If 50% would
   push the Tools window past the bottom of the screen (many unlocked rows), the
   scale is reduced only as far as needed to fit. Tower Info is right-aligned and
   does not overlap; the Map is never resized.
@@ -565,5 +566,26 @@ Build/package validated; Tyler will confirm v0.9 on hardware. No release/push.
 * Controls match other Vita dialogs: D-pad moves the highlight, Circle or
   Cross confirms the highlighted button, Triangle cancels, touch works.
   Buttons are the same 26px dialog size as the quit and notice prompts.
-* The default save file is now `vitatower.sav`. `ux0:data/concilia-tower/`
-  is unchanged, and existing `concilliatower.sav` files still load.
+* The default save file is now `vitatower.sav`. `ux0:data/vita-tower/`
+  was unchanged then (it became `ux0:data/vita-tower/` in v0.18), and existing `concilliatower.sav` files still load.
+
+## v0.18: data folder renamed to ux0:data/vita-tower (APP_VER 00.18)
+
+* The Vita data folder is now **`ux0:data/vita-tower/`** (was
+  `ux0:data/concilia-tower/`). It holds `SIMTOWER.EXE`/`SIMTOWER.EX_`, saves and
+  their `.1`/`.2`/`.3` backups, `prefs.cfg`, exports and `boot.log`.
+* **Migration on first start** (before `boot.log` is opened):
+  1. If `ux0:data/concilia-tower/` exists and `ux0:data/vita-tower/` does not,
+     the whole folder is renamed with `sceIoRename`.
+  2. If both exist, or the folder rename fails, each entry in the old folder
+     whose name is missing from the new folder is moved (rename), or copied if
+     the rename fails. Files that already exist in the new folder are never
+     overwritten; nothing in the old folder is deleted unless it was moved.
+  3. Fallback: the EXE/EX_/font search also checks the old folder, and each
+     time the save directory is prepared (startup), saves and prefs still left
+     in the old folder are copied into the new one if missing there.
+  The result is written to `boot.log` (`migration: ...`).
+* Old `concilliatower.sav` saves still load. Loose `ux0:data/SIMTOWER.EXE` /
+  `SIMTOWER.EX_` are still accepted as before.
+* The missing-EXE screen, error screens, in-game manual, system manual pages
+  and README now point to `ux0:data/vita-tower/`.

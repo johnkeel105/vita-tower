@@ -26,9 +26,12 @@
 
 #include <SDL_ttf.h>
 #include <psp2/io/stat.h>
+#include <psp2/io/dirent.h>
 #include <psp2/power.h>
 
-#define CT_DATA_DIR "ux0:data/concilia-tower"
+#define CT_DATA_DIR "ux0:data/vita-tower"
+/* Folder used by v0.3-v0.17. Migrated into CT_DATA_DIR on first v0.18 start. */
+#define CT_OLD_DATA_DIR "ux0:data/concilia-tower"
 
 extern int ct_kwaj_expand(const char *in_path, const char *out_path);
 
@@ -118,18 +121,193 @@ static void sdl_log_output(void *unused, int category, SDL_LogPriority priority,
     vita_boot_log("SDL[%d/%d]: %s", category, priority, message);
 }
 
+/* ---- v0.18 data folder migration: ux0:data/concilia-tower -> ux0:data/vita-tower ----
+ * Runs before the first boot.log write. Never deletes or overwrites user files:
+ *  1. Old folder present, new folder absent: rename the whole folder (one
+ *     metadata operation, so saves, backups, EXE, prefs and logs move together).
+ *  2. Both present (or the rename failed): move each old entry whose name is
+ *     missing in the new folder; if that rename fails, copy it instead and keep
+ *     the old copy. Entries that exist in both stay as they are in the new
+ *     folder; the old copy is left untouched.
+ *  3. Anything still left in the old folder is read as a fallback: EXE/EX_/font
+ *     search lists include the old folder, and missing saves/prefs are copied
+ *     over again (copy only) during startup save-directory setup.
+ * Every step is logged to boot.log right after migration. */
+static char migration_report[4096];
+static size_t migration_len;
+static void migration_note(const char *fmt, ...)
+{
+    if (migration_len >= sizeof migration_report - 1) return;
+    va_list ap; va_start(ap, fmt);
+    int n = vsnprintf(migration_report + migration_len, sizeof migration_report - migration_len, fmt, ap);
+    va_end(ap);
+    if (n > 0) migration_len += (size_t)n < sizeof migration_report - migration_len ? (size_t)n : sizeof migration_report - migration_len - 1;
+}
+
+static int vt_stat_kind(const char *path)
+{
+    SceIoStat st; memset(&st, 0, sizeof st);
+    if (sceIoGetstat(path, &st) < 0) return 0;
+    return SCE_S_ISDIR(st.st_mode) ? 2 : 1;
+}
+
+static int vt_copy_file(const char *src, const char *dst)
+{
+    FILE *in = fopen(src, "rb");
+    if (!in) return -1;
+    char tmp[600];
+    snprintf(tmp, sizeof tmp, "%s.migrate.tmp", dst);
+    FILE *out = fopen(tmp, "wb");
+    if (!out) { fclose(in); return -1; }
+    static unsigned char buf[64 * 1024];
+    int ok = 1; size_t n;
+    while ((n = fread(buf, 1, sizeof buf, in)) > 0)
+        if (fwrite(buf, 1, n, out) != n) { ok = 0; break; }
+    if (ferror(in)) ok = 0;
+    if (fclose(in) != 0) ok = 0;
+    if (fflush(out) != 0) ok = 0;
+    if (fclose(out) != 0) ok = 0;
+    if (ok && sceIoRename(tmp, dst) < 0) {
+        /* Rename unavailable: write straight to dst (dst did not exist). */
+        FILE *t = fopen(tmp, "rb"), *d = t ? fopen(dst, "wb") : NULL;
+        ok = d != NULL;
+        while (ok && (n = fread(buf, 1, sizeof buf, t)) > 0)
+            if (fwrite(buf, 1, n, d) != n) ok = 0;
+        if (t && ferror(t)) ok = 0;
+        if (d && fclose(d) != 0) ok = 0;
+        if (t) fclose(t);
+        if (!ok) sceIoRemove(dst);
+    }
+    sceIoRemove(tmp);
+    return ok ? 0 : -1;
+}
+
+/* Move src -> dst (dst must not exist). copy_only skips the rename attempt. */
+static int vt_move_entry(const char *src, const char *dst, int copy_only, int depth)
+{
+    int kind = vt_stat_kind(src);
+    if (!kind || vt_stat_kind(dst)) return -1;
+    if (!copy_only && sceIoRename(src, dst) >= 0) return 1;   /* moved */
+    if (kind == 1) return vt_copy_file(src, dst) == 0 ? 2 : -1; /* copied */
+    if (depth > 4 || sceIoMkdir(dst, 0777) < 0) return -1;
+    SceUID d = sceIoDopen(src);
+    if (d < 0) return -1;
+    int rc = 2; SceIoDirent ent;
+    memset(&ent, 0, sizeof ent);
+    while (sceIoDread(d, &ent) > 0) {
+        if (strcmp(ent.d_name, ".") && strcmp(ent.d_name, "..")) {
+            char a[600], b[600];
+            snprintf(a, sizeof a, "%s/%s", src, ent.d_name);
+            snprintf(b, sizeof b, "%s/%s", dst, ent.d_name);
+            if (!vt_stat_kind(b) && vt_move_entry(a, b, 1, depth + 1) < 0) rc = -1;
+        }
+        memset(&ent, 0, sizeof ent);
+    }
+    sceIoDclose(d);
+    return rc;
+}
+
+/* Merge old-folder entries that are missing in the new folder. */
+static void vt_merge_old(int copy_only, const char *why)
+{
+    SceUID d = sceIoDopen(CT_OLD_DATA_DIR);
+    if (d < 0) return;
+    int moved = 0, copied = 0, kept = 0, failed = 0;
+    SceIoDirent ent; memset(&ent, 0, sizeof ent);
+    while (sceIoDread(d, &ent) > 0) {
+        if (strcmp(ent.d_name, ".") && strcmp(ent.d_name, "..")) {
+            char a[600], b[600];
+            snprintf(a, sizeof a, "%s/%s", CT_OLD_DATA_DIR, ent.d_name);
+            snprintf(b, sizeof b, "%s/%s", CT_DATA_DIR, ent.d_name);
+            if (vt_stat_kind(b) == 2 && vt_stat_kind(a) == 2) {
+                /* Same subfolder in both: merge its contents (rare; the data folder is flat). */
+                SceUID sd = sceIoDopen(a); SceIoDirent se; memset(&se, 0, sizeof se);
+                while (sd >= 0 && sceIoDread(sd, &se) > 0) {
+                    if (strcmp(se.d_name, ".") && strcmp(se.d_name, "..")) {
+                        char c[1024], e[1024];
+                        if (snprintf(c, sizeof c, "%s/%s", a, se.d_name) >= (int)sizeof c ||
+                            snprintf(e, sizeof e, "%s/%s", b, se.d_name) >= (int)sizeof e) { failed++; continue; }
+                        if (vt_stat_kind(e)) kept++;
+                        else { int r = vt_move_entry(c, e, copy_only, 1); if (r == 1) moved++; else if (r == 2) copied++; else failed++; }
+                    }
+                    memset(&se, 0, sizeof se);
+                }
+                if (sd >= 0) sceIoDclose(sd);
+                kept++;
+            } else if (vt_stat_kind(b)) kept++;
+            else {
+                int r = vt_move_entry(a, b, copy_only, 0);
+                if (r == 1) moved++; else if (r == 2) copied++; else failed++;
+                if (r < 0) migration_note("  could not migrate %s\n", ent.d_name);
+            }
+        }
+        memset(&ent, 0, sizeof ent);
+    }
+    sceIoDclose(d);
+    /* Stay quiet on later launches when the old folder only holds leftovers
+     * that already exist in the new folder. */
+    if (moved || copied || failed || !copy_only)
+        migration_note("migration (%s): moved=%d copied=%d already-in-new=%d failed=%d\n", why, moved, copied, kept, failed);
+}
+
+static void vita_migrate_data_dir(void)
+{
+    int old_kind = vt_stat_kind(CT_OLD_DATA_DIR), new_kind = vt_stat_kind(CT_DATA_DIR);
+    if (old_kind != 2) {
+        if (old_kind) migration_note("migration: %s exists but is not a folder; ignored\n", CT_OLD_DATA_DIR);
+        return;
+    }
+    if (new_kind == 1) {
+        /* Pathological: a FILE named vita-tower. Keep it, under a spare name. */
+        char spare[64]; int moved = -1;
+        for (int i = 0; i < 100 && moved < 0; i++) {
+            if (i) snprintf(spare, sizeof spare, "%s.file.%d", CT_DATA_DIR, i);
+            else snprintf(spare, sizeof spare, "%s.file", CT_DATA_DIR);
+            if (!vt_stat_kind(spare)) moved = sceIoRename(CT_DATA_DIR, spare);
+        }
+        migration_note("migration: %s was a file; moved aside to %s rc=0x%08x\n", CT_DATA_DIR, spare, moved);
+        if (moved < 0) return;
+        new_kind = 0;
+    }
+    if (new_kind == 0) {
+        int rc = sceIoRename(CT_OLD_DATA_DIR, CT_DATA_DIR);
+        if (rc >= 0 && vt_stat_kind(CT_DATA_DIR) == 2) {
+            migration_note("migration: renamed %s -> %s\n", CT_OLD_DATA_DIR, CT_DATA_DIR);
+            return;
+        }
+        migration_note("migration: folder rename failed (0x%08x); merging file by file\n", rc);
+        sceIoMkdir(CT_DATA_DIR, 0777);
+    }
+    vt_merge_old(0, "merge");
+}
+
+/* Fallback for saves/prefs left behind in the old folder (copy only). */
+static void vita_recover_old_saves(void)
+{
+    if (vt_stat_kind(CT_OLD_DATA_DIR) != 2) return;
+    vt_merge_old(1, "save fallback");
+    while (migration_len && migration_report[migration_len - 1] == '\n') migration_report[--migration_len] = 0;
+    if (migration_len) vita_boot_log("%s", migration_report);
+    migration_len = 0; migration_report[0] = 0;
+}
+
 void vita_boot_begin(void)
 {
     int data_rc = sceIoMkdir("ux0:data", 0777);
+    vita_migrate_data_dir();
     int dir_rc = sceIoMkdir(CT_DATA_DIR, 0777);
     /* Keep last run available even if the new run fails very early. */
     sceIoRemove(CT_DATA_DIR "/boot.previous.log");
     sceIoRename(CT_DATA_DIR "/boot.log", CT_DATA_DIR "/boot.previous.log");
-    vita_boot_log("Vita Tower v0.17 APP_VER=00.17 build=%s: app start", CT_BUILD_VERSION);
+    vita_boot_log("Vita Tower v0.18 APP_VER=00.18 build=%s: app start", CT_BUILD_VERSION);
     vita_boot_log("kernel process clock available; mkdir ux0:data=0x%08x data dir=0x%08x; log writable=%d",
                   data_rc, dir_rc, log_writable);
     vita_boot_log("newlib heap=%u MiB; startup diagnostics use no SDL/GL", _newlib_heap_size_user >> 20);
-    if (!log_writable) vita_boot_fatal("Cannot write boot.log. Check ux0:data/concilia-tower/ free space/write access.");
+    vita_boot_log("data folder=%s (previous releases used %s)", CT_DATA_DIR, CT_OLD_DATA_DIR);
+    while (migration_len && migration_report[migration_len - 1] == '\n') migration_report[--migration_len] = 0;
+    if (migration_len) vita_boot_log("%s", migration_report);
+    migration_len = 0; migration_report[0] = 0;
+    if (!log_writable) vita_boot_fatal("Cannot write boot.log. Check ux0:data/vita-tower/ free space/write access.");
     SDL_LogSetOutputFunction(sdl_log_output, NULL);
     SDL_LogSetAllPriority(SDL_LOG_PRIORITY_INFO);
     vita_boot_log("shader-library presence check is informational only; native GXM does not load the runtime compiler");
@@ -174,9 +352,10 @@ void vita_prepare_userdata(void)
 {
     int rc = sceIoMkdir(CT_DATA_DIR, 0777);
     vita_boot_log("data dir recheck: 0x%08x (already exists is normal); save directory=%s ready=%d", rc,CT_VITA_SAVE_DIR,CT_SaveDirectoryCreate(CT_VITA_SAVE_DIR));
+    vita_recover_old_saves();
     /* Default slot is vitatower.sav. If only a legacy Concilia-named save
      * exists, keep it as the current slot so old towers still load and
-     * Game > Save updates them. The folder path is unchanged. */
+     * Game > Save updates them. Since v0.18 the folder is ux0:data/vita-tower. */
     char neu[512], oldp[512];
     if (CT_SavePathBuild(CT_VITA_SAVE_DIR, CT_VITA_DEFAULT_SAVE, neu, sizeof neu) == 0
         && vita_save_file_exists(neu))
@@ -226,12 +405,16 @@ void vita_try_expand_ex_(void)
     const char *dest = CT_DATA_DIR "/SIMTOWER.EXE";
     static const char *plain[] = {
         CT_DATA_DIR "/SIMTOWER.EXE", CT_DATA_DIR "/simtower.exe",
-        CT_DATA_DIR "/SimTower.exe", "ux0:data/SIMTOWER.EXE",
+        CT_DATA_DIR "/SimTower.exe",
+        CT_OLD_DATA_DIR "/SIMTOWER.EXE", CT_OLD_DATA_DIR "/simtower.exe",
+        CT_OLD_DATA_DIR "/SimTower.exe", "ux0:data/SIMTOWER.EXE",
         "ux0:data/simtower.exe", "ux0:data/SimTower.exe", NULL
     };
     static const char *cands[] = {
         CT_DATA_DIR "/SIMTOWER.EX_", CT_DATA_DIR "/simtower.ex_",
-        CT_DATA_DIR "/SimTower.ex_", "ux0:data/SIMTOWER.EX_",
+        CT_DATA_DIR "/SimTower.ex_",
+        CT_OLD_DATA_DIR "/SIMTOWER.EX_", CT_OLD_DATA_DIR "/simtower.ex_",
+        CT_OLD_DATA_DIR "/SimTower.ex_", "ux0:data/SIMTOWER.EX_",
         "ux0:data/simtower.ex_", "ux0:data/SimTower.ex_", NULL
     };
     int have = 0;
@@ -384,11 +567,11 @@ void vita_boot_notice(const char *message)
     char body[1024];
     vita_boot_log("%s", message);
     reserve_error_frame();
-    snprintf(body, sizeof(body), "%s\n\nLog: ux0:data/concilia-tower/boot.log", message ? message : "");
+    snprintf(body, sizeof(body), "%s\n\nLog: ux0:data/vita-tower/boot.log", message ? message : "");
     if (error_frame_reserved) {
         sceDisplaySetFrameBuf(&error_frame, SCE_DISPLAY_SETBUF_NEXTFRAME);
         ct_boot_splash_notice(error_frame.base, (int)error_frame.pitch, (int)error_frame.height,
-                              "Vita Tower v0.15", body);
+                              "Vita Tower v0.18", body);
     }
 }
 
@@ -412,14 +595,14 @@ int vita_boot_fatal(const char *reason)
         char body[4600];
         snprintf(body, sizeof(body),
                  "%s\nSDL diagnostic (may be stale): %s\n\n"
-                 "Log: ux0:data/concilia-tower/boot.log\nLog writable: %s\n\n"
+                 "Log: ux0:data/vita-tower/boot.log\nLog writable: %s\n\n"
                  "EXE search (FOUND = detected, not yet validated):\n%s\n\n"
                  "Send boot.log and a photo of this screen.\n"
                  "Release buttons, then press START or Circle to exit.",
                  reason, error, log_writable ? "yes" : "NO - check free space/write access",
                  search_report);
         ct_boot_splash_notice(error_frame.base, (int)error_frame.pitch, (int)error_frame.height,
-                              "Vita Tower v0.15 - startup stopped", body);
+                              "Vita Tower v0.18 - startup stopped", body);
     }
     SceCtrlData pad;
     int released = 0;
@@ -447,7 +630,7 @@ int vita_boot_fatal(const char *reason)
 
 int vita_missing_exe_screen(void)
 {
-    return vita_boot_fatal("SIMTOWER.EXE missing/unreadable. Copy it (or SIMTOWER.EX_) to ux0:data/concilia-tower/.");
+    return vita_boot_fatal("SIMTOWER.EXE missing/unreadable. Copy it (or SIMTOWER.EX_) to ux0:data/vita-tower/.");
 }
 
 static void log_free_memory(const char *stage)

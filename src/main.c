@@ -8821,7 +8821,7 @@ static void find_dialog_click(int mx, int my, int clicks)
 }
 
 #ifdef __vita__
-/* ---- Vita prefs (ux0:data/concilia-tower/prefs.cfg) ---- */
+/* ---- Vita prefs (ux0:data/vita-tower/prefs.cfg) ---- */
 #define CT_PREFS_PATH CT_VITA_SAVE_DIR "/prefs.cfg"
 static void vita_prefs_load(void)
 {
@@ -10961,6 +10961,7 @@ static void init_fonts(void)
         "app0:/fonts/LiberationSans-Bold.ttf",
         "app0:fonts/LiberationSans-Regular.ttf",
         "app0:/fonts/LiberationSans-Regular.ttf",
+        "ux0:data/vita-tower/LiberationSans-Bold.ttf",
         "ux0:data/concilia-tower/LiberationSans-Bold.ttf",
 #endif
         "/fonts/LiberationSans-Bold.ttf",
@@ -11090,6 +11091,9 @@ int main(int argc, char *argv[])
     /* Find SIMTOWER.EXE */
     const char *search_paths[] = {
 #ifdef __vita__
+        "ux0:data/vita-tower/SIMTOWER.EXE",
+        "ux0:data/vita-tower/simtower.exe",
+        "ux0:data/vita-tower/SimTower.exe",
         "ux0:data/concilia-tower/SIMTOWER.EXE",
         "ux0:data/concilia-tower/simtower.exe",
         "ux0:data/concilia-tower/SimTower.exe",
@@ -11150,7 +11154,7 @@ int main(int argc, char *argv[])
     
     if (!exe_path) {
 #ifdef __vita__
-        fprintf(stderr, "Cannot find SIMTOWER.EXE. Copy it to ux0:data/concilia-tower/\n");
+        fprintf(stderr, "Cannot find SIMTOWER.EXE. Copy it to ux0:data/vita-tower/\n");
         return vita_missing_exe_screen();
 #else
         fprintf(stderr, "Cannot find SIMTOWER.EXE. Pass path as argument.\n");
@@ -11169,9 +11173,9 @@ int main(int argc, char *argv[])
     printf("Loading resources from: %s\n", exe_path);
 
 #ifdef __vita__
-    int prepared = ct_prepare_exe(exe_path, "ux0:data/concilia-tower/SIMTOWER.EXE", vita_boot_notice);
+    int prepared = ct_prepare_exe(exe_path, "ux0:data/vita-tower/SIMTOWER.EXE", vita_boot_notice);
     if (prepared < 0) return vita_boot_fatal("EXE detected but header check/expansion failed. See boot.log; original preserved.");
-    if (prepared > 0) exe_path = "ux0:data/concilia-tower/SIMTOWER.EXE";
+    if (prepared > 0) exe_path = "ux0:data/vita-tower/SIMTOWER.EXE";
     vita_probe_file(exe_path);
 #endif
     CT_BOOT("EXE detected: %s; NE asset parse begin", exe_path);

@@ -31,18 +31,23 @@ buttons and touch screen, and an in-game manual.
 ## Install on a PS Vita
 
 1. On a homebrew-enabled Vita, install the `.vpk` with **VitaShell**.
-2. Copy your own **`SIMTOWER.EXE`** to `ux0:data/concilia-tower/SIMTOWER.EXE`
+2. Copy your own **`SIMTOWER.EXE`** to `ux0:data/vita-tower/SIMTOWER.EXE`
    (a KWAJ-compressed `SIMTOWER.EX_`, even one renamed `.EXE`, is expanded
    automatically on first launch; leave at least 10 MB free).
 3. Launch **Vita Tower** from the LiveArea.
 
-- Saves, preferences and `boot.log` live in **`ux0:data/concilia-tower/`**
+- Saves, preferences and `boot.log` live in **`ux0:data/vita-tower/`**
   (title ID `CTWR00001`). The default save is `vitatower.sav`; existing
   `concilliatower.sav` files still load. Save As offers slots `tower-01.sav`
   to `tower-16.sav`; older generations are kept as `.1`/`.2`/`.3` backups.
   Game > New Tower asks whether to save first (Yes opens Save As).
+  **Upgrading from v0.17 or earlier:** the folder used to be
+  `ux0:data/concilia-tower/`. On first launch v0.18 moves it to
+  `ux0:data/vita-tower/` automatically (or moves over any files the new folder
+  does not already have), so saves, `prefs.cfg` and `SIMTOWER.EXE` keep working
+  without copying anything by hand. Old `concilliatower.sav` saves still load.
 - Uses the native GXM renderer: **`libshacccg.suprx` is not required.**
-- Problems? Send `ux0:data/concilia-tower/boot.log`.
+- Problems? Send `ux0:data/vita-tower/boot.log`.
 
 ## Controls (v0.14)
 
@@ -72,7 +77,7 @@ Touch and the pointer work everywhere.
 
 The top menu's **Tool Sizing** menu scales the Tools window, its buttons and
 tap areas: **Original size**, **25% larger** (default) or **50% larger**. The
-current choice is check-marked and saved to `ux0:data/concilia-tower/prefs.cfg`.
+current choice is check-marked and saved to `ux0:data/vita-tower/prefs.cfg`.
 If 50% would run off screen with many items unlocked, the window shrinks just
 enough to fit. The Map is never resized.
 
