@@ -299,7 +299,7 @@ void vita_boot_begin(void)
     /* Keep last run available even if the new run fails very early. */
     sceIoRemove(CT_DATA_DIR "/boot.previous.log");
     sceIoRename(CT_DATA_DIR "/boot.log", CT_DATA_DIR "/boot.previous.log");
-    vita_boot_log("Vita Tower v0.18 APP_VER=00.18 build=%s: app start", CT_BUILD_VERSION);
+    vita_boot_log("Vita Tower v1.2 APP_VER=01.20 build=%s: app start", CT_BUILD_VERSION);
     vita_boot_log("kernel process clock available; mkdir ux0:data=0x%08x data dir=0x%08x; log writable=%d",
                   data_rc, dir_rc, log_writable);
     vita_boot_log("newlib heap=%u MiB; startup diagnostics use no SDL/GL", _newlib_heap_size_user >> 20);
@@ -571,7 +571,7 @@ void vita_boot_notice(const char *message)
     if (error_frame_reserved) {
         sceDisplaySetFrameBuf(&error_frame, SCE_DISPLAY_SETBUF_NEXTFRAME);
         ct_boot_splash_notice(error_frame.base, (int)error_frame.pitch, (int)error_frame.height,
-                              "Vita Tower v0.18", body);
+                              "Vita Tower v1.2", body);
     }
 }
 
@@ -602,7 +602,7 @@ int vita_boot_fatal(const char *reason)
                  reason, error, log_writable ? "yes" : "NO - check free space/write access",
                  search_report);
         ct_boot_splash_notice(error_frame.base, (int)error_frame.pitch, (int)error_frame.height,
-                              "Vita Tower v0.18 - startup stopped", body);
+                              "Vita Tower v1.2 - startup stopped", body);
     }
     SceCtrlData pad;
     int released = 0;

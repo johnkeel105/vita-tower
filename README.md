@@ -20,8 +20,8 @@ buttons and touch screen, and an in-game manual.
 
 ## Download
 
-- **Latest:** [v0.16-beta](https://github.com/johnkeel105/vita-tower/releases/tag/v0.16-beta) (`VitaTower-v0.16.vpk`)
-- **All builds:** [Releases](https://github.com/johnkeel105/vita-tower/releases) (pre-release betas)
+- **Latest:** [v1.2](https://github.com/johnkeel105/vita-tower/releases/tag/v1.2) (`VitaTower-v1.2.vpk`), the first official release
+- **All builds:** [Releases](https://github.com/johnkeel105/vita-tower/releases) (includes the earlier pre-release betas)
 
 > **No game assets are included.** You must supply your own legally obtained
 > copy of **`SIMTOWER.EXE`** (or the original compressed `SIMTOWER.EX_`).
